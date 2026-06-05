@@ -1,0 +1,25 @@
+# Secrets — never commit (public repo)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+backend/venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# Build artifacts
+*.zip
+
+# OS
+.DS_Store
+
+# Not needed in the public repo
+frontend-orig/
+.claude/

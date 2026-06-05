@@ -1,0 +1,641 @@
+{
+  "components": [
+    {
+      "id": "webhook_in",
+      "provider": "webhook",
+      "name": "Web Hook",
+      "config": {
+        "hideForm": true,
+        "mode": "Source",
+        "parameters": {},
+        "type": "webhook"
+      },
+      "ui": {
+        "position": {
+          "x": -1100,
+          "y": 290
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      }
+    },
+    {
+      "id": "question_1",
+      "provider": "question",
+      "name": "Question",
+      "config": {
+        "type": "question"
+      },
+      "ui": {
+        "position": {
+          "x": -910,
+          "y": 70
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "input": [
+        {
+          "lane": "text",
+          "from": "webhook_in"
+        }
+      ]
+    },
+    {
+      "id": "embedding_q",
+      "provider": "embedding_transformer",
+      "name": "Transformer",
+      "config": {
+        "profile": "miniLM",
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": -680,
+          "y": -200
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "input": [
+        {
+          "lane": "questions",
+          "from": "question_1"
+        }
+      ]
+    },
+    {
+      "id": "chroma_1",
+      "provider": "chroma",
+      "name": "Chroma",
+      "config": {
+        "profile": "local",
+        "local": {
+          "host": "${ROCKETRIDE_CHROMA_HOST}",
+          "port": 8330,
+          "collection": "snapfix_readme"
+        },
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": -270,
+          "y": -670
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "input": [
+        {
+          "lane": "questions",
+          "from": "embedding_q"
+        }
+      ]
+    },
+    {
+      "id": "prompt_1",
+      "provider": "prompt",
+      "name": "Prompt",
+      "config": {
+        "instructions": [
+          "Use the retrieved repo/README context to ground the Chain-of-Debate that follows."
+        ]
+      },
+      "ui": {
+        "position": {
+          "x": -880,
+          "y": -360
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "input": [
+        {
+          "lane": "documents",
+          "from": "chroma_1"
+        },
+        {
+          "lane": "questions",
+          "from": "chroma_1"
+        }
+      ]
+    },
+    {
+      "id": "agent_orchestrator",
+      "provider": "agent_rocketride",
+      "name": "RocketRide Wave",
+      "config": {
+        "agent_description": "SnapFix lead: runs a Chain-of-Debate over the error + repo and returns the confirmed finding and a cited fix.",
+        "instructions": [
+          "You receive an error context that includes the relevant code, an independent Bandit scan, and prior XTrace memory, grounded with retrieved repo/README context.",
+          "Orchestrate: (1) call finder to locate the ROOT CAUSE, (2) call challenger to critique it, (3) call reviser to confirm/revise, (4) call fixgen to produce a minimal cited fix.",
+          "Classify against prior memory: new / recurrence / regression.",
+          "Return ONLY a JSON object: {\"file\",\"line\",\"issue\",\"standard\"(OWASP/CWE),\"confidence\",\"xtrace_citation\"|null,\"reconciliation\",\"fix\":{\"original\",\"fixed\",\"explanation\",\"citation\"}}."
+        ],
+        "max_waves": 24,
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": 40,
+          "y": -1030
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "input": [
+        {
+          "lane": "questions",
+          "from": "prompt_1"
+        }
+      ]
+    },
+    {
+      "id": "llm_orchestrator",
+      "provider": "llm_openai_api",
+      "name": "OpenAI-Compatible API",
+      "config": {
+        "profile": "custom",
+        "custom": {
+          "base_url": "${ROCKETRIDE_BUTTERBASE_BASE_URL}",
+          "apikey": "${ROCKETRIDE_BUTTERBASE_KEY}",
+          "model": "${ROCKETRIDE_BUTTERBASE_MODEL}",
+          "modelTotalTokens": 128000
+        },
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": -370,
+          "y": -60
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "llm",
+          "from": "agent_orchestrator"
+        }
+      ]
+    },
+    {
+      "id": "mem_orchestrator",
+      "provider": "memory_internal",
+      "name": "Memory (Internal)",
+      "config": {
+        "type": "memory_internal"
+      },
+      "ui": {
+        "position": {
+          "x": 330,
+          "y": 90
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "memory",
+          "from": "agent_orchestrator"
+        }
+      ]
+    },
+    {
+      "id": "agent_finder",
+      "provider": "agent_rocketride",
+      "name": "RocketRide Wave",
+      "config": {
+        "agent_description": "Finder: clones/reads the repo and locates the root cause, citing file, line, and OWASP/CWE.",
+        "instructions": [
+          "Use the git/github tools to read the relevant files. Find the ROOT CAUSE (not a symptom).",
+          "If a Bandit finding or a prior XTrace fact matches, cite it. Return JSON {file, line, issue, standard, confidence, xtrace_citation}."
+        ],
+        "max_waves": 14,
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": 40,
+          "y": -530
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "tool",
+          "from": "agent_orchestrator"
+        }
+      ]
+    },
+    {
+      "id": "llm_finder",
+      "provider": "llm_openai_api",
+      "name": "OpenAI-Compatible API",
+      "config": {
+        "profile": "custom",
+        "custom": {
+          "base_url": "${ROCKETRIDE_BUTTERBASE_BASE_URL}",
+          "apikey": "${ROCKETRIDE_BUTTERBASE_KEY}",
+          "model": "${ROCKETRIDE_BUTTERBASE_MODEL}",
+          "modelTotalTokens": 128000
+        },
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": -280,
+          "y": -370
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "llm",
+          "from": "agent_finder"
+        }
+      ]
+    },
+    {
+      "id": "mem_finder",
+      "provider": "memory_internal",
+      "name": "Memory (Internal)",
+      "config": {
+        "type": "memory_internal"
+      },
+      "ui": {
+        "position": {
+          "x": -160,
+          "y": 260
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "memory",
+          "from": "agent_finder"
+        }
+      ]
+    },
+    {
+      "id": "tool_git_finder",
+      "provider": "tool_git",
+      "name": "Git",
+      "config": {
+        "type": "tool_git",
+        "repoPath": "${ROCKETRIDE_REPO_URL}",
+        "authType": "none",
+        "safeMode": true,
+        "readOnlyMode": true
+      },
+      "ui": {
+        "position": {
+          "x": 390,
+          "y": -140
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "tool",
+          "from": "agent_finder"
+        }
+      ]
+    },
+    {
+      "id": "tool_github_finder",
+      "provider": "tool_github",
+      "name": "GitHub",
+      "config": {
+        "type": "tool_github",
+        "token": "${ROCKETRIDE_GITHUB_TOKEN}",
+        "readOnly": true
+      },
+      "ui": {
+        "position": {
+          "x": 440,
+          "y": 0
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "tool",
+          "from": "agent_finder"
+        }
+      ]
+    },
+    {
+      "id": "tool_python_finder",
+      "provider": "tool_python",
+      "name": "Python",
+      "config": {
+        "type": "tool_python",
+        "timeout": 60,
+        "allowedModules": []
+      },
+      "ui": {
+        "position": {
+          "x": 160,
+          "y": 160
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "tool",
+          "from": "agent_finder"
+        }
+      ]
+    },
+    {
+      "id": "agent_challenger",
+      "provider": "agent_rocketride",
+      "name": "RocketRide Wave",
+      "config": {
+        "agent_description": "Challenger: critiques the finder's root cause and surfaces counter-evidence.",
+        "instructions": [
+          "Challenge the proposed root cause: true cause or symptom? upstream/async/config? Return JSON {agree, challenge, suggested_investigation}."
+        ],
+        "max_waves": 8,
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": -320,
+          "y": 300
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "tool",
+          "from": "agent_orchestrator"
+        }
+      ]
+    },
+    {
+      "id": "llm_challenger",
+      "provider": "llm_openai_api",
+      "name": "OpenAI-Compatible API",
+      "config": {
+        "profile": "custom",
+        "custom": {
+          "base_url": "${ROCKETRIDE_BUTTERBASE_BASE_URL}",
+          "apikey": "${ROCKETRIDE_BUTTERBASE_KEY}",
+          "model": "${ROCKETRIDE_BUTTERBASE_MODEL}",
+          "modelTotalTokens": 128000
+        },
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": -390,
+          "y": 550
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "llm",
+          "from": "agent_challenger"
+        }
+      ]
+    },
+    {
+      "id": "mem_challenger",
+      "provider": "memory_internal",
+      "name": "Memory (Internal)",
+      "config": {
+        "type": "memory_internal"
+      },
+      "ui": {
+        "position": {
+          "x": 70,
+          "y": 270
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "memory",
+          "from": "agent_challenger"
+        }
+      ]
+    },
+    {
+      "id": "agent_reviser",
+      "provider": "agent_rocketride",
+      "name": "RocketRide Wave",
+      "config": {
+        "agent_description": "Reviser: reconciles finder + challenger into the final confirmed finding.",
+        "instructions": [
+          "Reconsider with the critique + code; confirm or revise, citing OWASP/CWE/docs. Return JSON {file, line, issue, standard, confidence, revision_note}."
+        ],
+        "max_waves": 8,
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": -120,
+          "y": 350
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "tool",
+          "from": "agent_orchestrator"
+        }
+      ]
+    },
+    {
+      "id": "llm_reviser",
+      "provider": "llm_openai_api",
+      "name": "OpenAI-Compatible API",
+      "config": {
+        "profile": "custom",
+        "custom": {
+          "base_url": "${ROCKETRIDE_BUTTERBASE_BASE_URL}",
+          "apikey": "${ROCKETRIDE_BUTTERBASE_KEY}",
+          "model": "${ROCKETRIDE_BUTTERBASE_MODEL}",
+          "modelTotalTokens": 128000
+        },
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": 0,
+          "y": 650
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "llm",
+          "from": "agent_reviser"
+        }
+      ]
+    },
+    {
+      "id": "mem_reviser",
+      "provider": "memory_internal",
+      "name": "Memory (Internal)",
+      "config": {
+        "type": "memory_internal"
+      },
+      "ui": {
+        "position": {
+          "x": 280,
+          "y": 430
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "memory",
+          "from": "agent_reviser"
+        }
+      ]
+    },
+    {
+      "id": "agent_fixgen",
+      "provider": "agent_rocketride",
+      "name": "RocketRide Wave",
+      "config": {
+        "agent_description": "Fix generator: produces the minimal cited fix (before/after) for the confirmed finding.",
+        "instructions": [
+          "Produce the MINIMAL fix. Return JSON {original, fixed, explanation, citation}."
+        ],
+        "max_waves": 8,
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": -510,
+          "y": 170
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "tool",
+          "from": "agent_orchestrator"
+        }
+      ]
+    },
+    {
+      "id": "llm_fixgen",
+      "provider": "llm_openai_api",
+      "name": "OpenAI-Compatible API",
+      "config": {
+        "profile": "custom",
+        "custom": {
+          "base_url": "${ROCKETRIDE_BUTTERBASE_BASE_URL}",
+          "apikey": "${ROCKETRIDE_BUTTERBASE_KEY}",
+          "model": "${ROCKETRIDE_BUTTERBASE_MODEL}",
+          "modelTotalTokens": 128000
+        },
+        "parameters": {}
+      },
+      "ui": {
+        "position": {
+          "x": -750,
+          "y": 510
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "llm",
+          "from": "agent_fixgen"
+        }
+      ]
+    },
+    {
+      "id": "mem_fixgen",
+      "provider": "memory_internal",
+      "name": "Memory (Internal)",
+      "config": {
+        "type": "memory_internal"
+      },
+      "ui": {
+        "position": {
+          "x": 140,
+          "y": -70
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "memory",
+          "from": "agent_fixgen"
+        }
+      ]
+    },
+    {
+      "id": "response_finding",
+      "provider": "response_answers",
+      "name": "Return Answers",
+      "config": {
+        "laneName": "answers"
+      },
+      "ui": {
+        "position": {
+          "x": 550,
+          "y": 180
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "input": [
+        {
+          "lane": "answers",
+          "from": "agent_orchestrator"
+        }
+      ]
+    },
+    {
+      "id": "annotation_1",
+      "provider": "annotation",
+      "name": "Note",
+      "config": {
+        "content": "",
+        "bgColor": "var(--rr-annotation-bg-default)",
+        "fgColor": "var(--rr-text-primary)"
+      },
+      "ui": {
+        "position": {
+          "x": -810,
+          "y": 190
+        },
+        "nodeType": "annotation",
+        "formDataValid": true
+      }
+    }
+  ],
+  "project_id": "d2503314-e011-48ef-8439-c57fa01f7877",
+  "version": 1,
+  "isLocked": false,
+  "snapToGrid": true,
+  "snapGridSize": [
+    10,
+    10
+  ],
+  "docRevision": 40
+}
